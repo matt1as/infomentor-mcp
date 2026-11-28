@@ -1,7 +1,8 @@
 # InfoMentor MCP
 
 A local [MCP](https://modelcontextprotocol.io) server for Swedish
-InfoMentor guardian accounts, authenticated with Stockholm BankID.
+InfoMentor guardian accounts, authenticated with Stockholm BankID or a native
+InfoMentor username and password.
 
 > Unofficial project. Not affiliated with InfoMentor, Stockholm stad, or BankID.
 
@@ -24,7 +25,8 @@ use `include_comments=false` to leave comments unopened.
 - Keeps one verified session across restarts, in the OS keyring or a `0600`
   file.
 - Logs in with BankID via terminal QR, an animated web QR page, or an app
-  autostart link.
+  autostart link (Stockholm), or with a native InfoMentor username and password
+  (any municipality or school whose guardians have InfoMentor's own login).
 - Automatically sets up persistent mobile authorization as part of login, so
   an expired Hub session can be renewed on demand without a new BankID approval.
 - Serializes concurrent CLI/MCP use with an OS file lock, and fails closed on
@@ -33,10 +35,12 @@ use `include_comments=false` to leave comments unopened.
 ## Requirements
 
 - Python 3.12+ and [uv](https://docs.astral.sh/uv/)
-- A Stockholm InfoMentor guardian account with BankID
+- A Stockholm InfoMentor guardian account with BankID, or a guardian account
+  with a native InfoMentor username and password
 - Linux or macOS (keyring is used when a backend is available)
 
-Other municipalities are not implemented.
+Other municipalities' BankID/SSO login pages are not implemented; their
+guardians can use password login if they have a native InfoMentor account.
 
 ## Install
 
@@ -84,6 +88,24 @@ an unscanned order after roughly 30 seconds, so scan promptly once it appears.
 
 The BankID autostart-link flow is available with `--method url`. Its one-time
 link is sensitive; treat it like the QR. Approve the login yourself in BankID.
+
+#### Username and password
+
+Guardians with a native InfoMentor account (the "Användarnamn eller e-post"
+form on infomentor.se, used for example in Nacka) can log in without BankID:
+
+```sh
+uv run infomentor-mcp auth login --method password
+```
+
+The username comes from `--username`, `$INFOMENTOR_USER` or a prompt, and the
+password from `$INFOMENTOR_PASS` or a hidden prompt. The password is posted
+once to the InfoMentor login form and is never stored, logged or printed.
+Persistent mobile authorization is then set up exactly as after BankID, so
+later session renewal uses the refresh credential rather than the password.
+
+Password login is deliberately CLI-only: an MCP `auth_start` method would route
+the password through the agent and its model provider.
 
 ### Agent-driven (MCP)
 

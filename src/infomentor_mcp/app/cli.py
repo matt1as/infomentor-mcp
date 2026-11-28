@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import json
+import os
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -16,6 +18,7 @@ from infomentor_mcp.app.service import InfoMentorService
 from infomentor_mcp.auth.discovery import MobileDiscovery
 from infomentor_mcp.auth.measurement import MeasurementLog, SessionLifetimeProbe
 from infomentor_mcp.auth.mobile import MobileAuthorization
+from infomentor_mcp.auth.password import InvalidCredentials, PasswordLogin
 from infomentor_mcp.auth.saml import SamlFlow
 from infomentor_mcp.errors import (
     AuthenticationExpiredError,
@@ -57,9 +60,15 @@ class Cli:
         login.set_defaults(handler=self.login)
         login.add_argument(
             "--method",
-            choices=("qr", "url", "web-qr"),
+            choices=("qr", "url", "web-qr", "password"),
             default="qr",
-            help="Terminal QR (default), BankID app URL, or temporary animated web QR page",
+            help="Stockholm BankID: terminal QR (default), app URL or web QR page; "
+            "or password for a native InfoMentor account (e.g. Nacka)",
+        )
+        login.add_argument(
+            "--username",
+            help="InfoMentor username for --method password (else $INFOMENTOR_USER or prompt). "
+            "The password is read from $INFOMENTOR_PASS or prompted, and never stored.",
         )
         login.add_argument(
             "--host", default="127.0.0.1", help="Web QR listen IP; 0.0.0.0 for trusted LAN"
@@ -214,6 +223,8 @@ class Cli:
     def login(self, args: argparse.Namespace) -> int:
         if args.method == "web-qr" and args.probe_sso_renewal:
             self.parser.error("The SSO probe is supported with --method qr or url, not web-qr.")
+        if args.method == "password":
+            return self._password_login(args)
         try:
             return asyncio.run(
                 self._web_login(args) if args.method == "web-qr" else self._terminal_login(args)
@@ -262,6 +273,42 @@ class Cli:
             print("Web login saved, but mobile setup failed; session renewal is not bound.")
             return 1
         print("BankID login completed; the saved session is bound for mobile renewal.")
+        return 0
+
+    def _password_login(self, args: argparse.Namespace) -> int:
+        try:
+            username = (
+                args.username or os.environ.get("INFOMENTOR_USER") or input("Användarnamn: ")
+            ).strip()
+            password = os.environ.get("INFOMENTOR_PASS") or getpass.getpass("Lösenord: ")
+        except (EOFError, KeyboardInterrupt):
+            print("Login cancelled.")
+            return 130
+        login = PasswordLogin()
+        try:
+            async def run() -> AuthSession:
+                async with self.store.async_locked() as record:
+                    session = await asyncio.to_thread(login.run, username, password)
+                    record.save(session)
+                    return session
+
+            session = asyncio.run(run())
+        except InvalidCredentials as error:
+            print(f"Authentication failed: {error}")
+            return 1
+        except (InfoMentorError, httpx.HTTPError, OSError, SessionLockTimeout) as error:
+            print(f"Authentication failed at {login.stage} ({type(error).__name__}); "
+                  "credentials withheld.")
+            return 1
+        print("Password login verified; setting up mobile session renewal.")
+        try:
+            asyncio.run(complete_mobile_login(self.store, session))
+        except Exception as error:
+            print(f"Web login saved, but mobile setup failed ({type(error).__name__}); "
+                  "session renewal is not bound.")
+            return 1
+        print("Login completed; the saved session is bound for mobile renewal. "
+              "The password was not stored.")
         return 0
 
     def mobile_flow(self, args: argparse.Namespace) -> int:
