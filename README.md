@@ -127,7 +127,9 @@ read never silently starts BankID or creates a new mobile authorization.
 
 `get_news` merges shared posts by the server's news ID and returns `child_ids`
 for every requested child who received the post. Pagination applies after
-deduplication and sorting, so `limit=10` means ten unique news items. Pass a
+deduplication and sorting, so `limit=10` means ten unique news items. `total`
+and `has_more` (also returned by `get_calendar` and `get_notifications`) tell
+whether another page exists. Pass a
 one-element `child_ids` list for a single child; an empty list selects none.
 This replaces the earlier singular `child_id` argument and response field.
 

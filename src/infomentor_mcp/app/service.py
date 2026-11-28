@@ -81,6 +81,10 @@ class Page:
     def bounds(self) -> dict[str, int]:
         return {"offset": self.offset, "limit": self.limit}
 
+    def totals(self, total: int) -> dict:
+        """Pagination metadata so clients know whether another page exists."""
+        return {"total": total, "has_more": self.offset + self.limit < total}
+
 
 class InfoMentorService:
     """Local guardian-session operations: fail fast when the session is busy, and renew
@@ -141,10 +145,10 @@ class InfoMentorService:
     ) -> dict:
         page = Page(offset, limit)
         with self.hub() as hub:
-            items = News(hub).items(
+            items, total = News(hub).page(
                 child_ids, offset=offset, limit=limit, include_attachments=include_attachments,
             )
-        return {"items": items, **page.bounds}
+        return {"items": items, **page.bounds, **page.totals(total)}
 
     @Response.guarded
     def attachment(self, child_id: str, news_id: str, attachment_id: str) -> dict:
@@ -159,7 +163,10 @@ class InfoMentorService:
         page = Page(offset, limit)
         with self.hub() as hub:
             items = Calendar(hub).entries(start_date, end_date, child_ids)
-        return {"items": page.slice(items), **page.bounds, **self._period(start_date, end_date)}
+        return {
+            "items": page.slice(items), **page.bounds, **page.totals(len(items)),
+            **self._period(start_date, end_date),
+        }
 
     @Response.guarded
     def childcare_schedule(
@@ -183,8 +190,7 @@ class InfoMentorService:
         with self.hub() as hub:
             items = Timetable(hub).lessons(start_date, end_date, child_ids)
         return {
-            "items": page.slice(items), **page.bounds,
-            "total": len(items), "has_more": offset + limit < len(items),
+            "items": page.slice(items), **page.bounds, **page.totals(len(items)),
             **self._period(start_date, end_date),
         }
 
@@ -195,7 +201,7 @@ class InfoMentorService:
         page = Page(offset, limit)
         with self.hub() as hub:
             items = Notifications(hub).items(child_ids)
-        return {"items": page.slice(items), **page.bounds}
+        return {"items": page.slice(items), **page.bounds, **page.totals(len(items))}
 
     @Response.guarded
     def set_childcare_schedule(

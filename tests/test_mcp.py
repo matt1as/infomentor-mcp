@@ -53,6 +53,9 @@ def test_list_children_and_news_return_structured_data(fake_hub, server):
     page = call(server, "get_news", {"offset": 1, "limit": 1})
     assert [item["id"] for item in page["items"]] == ["news-2"]
     assert page["items"][0]["child_ids"] == ["second", "first"]
+    assert page["total"] == 3 and page["has_more"]
+    last = call(server, "get_news", {"offset": 2, "limit": 1})
+    assert last["total"] == 3 and not last["has_more"]
 
 
 def test_data_tools_explain_missing_authentication(fake_hub):
@@ -68,6 +71,7 @@ def test_notifications_tool_paginates(fake_hub, server):
     } for index in range(1, 4)]})
     result = call(server, "get_notifications", {"child_ids": ["first"], "offset": 1, "limit": 1})
     assert [item["id"] for item in result["items"]] == ["2"]
+    assert result["total"] == 3 and result["has_more"]
     invalid = call(server, "get_notifications", {"limit": 0})
     assert invalid["error"]["code"] == "invalid_pagination"
     assert fake_hub.read_by(NOTIFICATIONS) == ["first"]
@@ -82,6 +86,7 @@ def test_calendar_tool_paginates_in_stockholm_time(fake_hub, server):
         "start_date": "2026-10-22", "end_date": "2026-10-30", "offset": 1, "limit": 1,
     })
     assert [item["id"] for item in result["items"]] == ["1"]
+    assert result["total"] == 3 and result["has_more"]
     assert result["items"][0]["starts_at"] == "2026-10-22T10:00:00+02:00"
     assert result["timezone"] == "Europe/Stockholm"
 

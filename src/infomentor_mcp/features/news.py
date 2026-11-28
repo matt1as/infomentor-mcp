@@ -19,6 +19,15 @@ class News:
         include_attachments: bool = True,
     ) -> list[NewsItem]:
         """Unique news, newest first. Attachment text is only fetched for the returned page."""
+        return self.page(
+            child_ids, offset=offset, limit=limit, include_attachments=include_attachments,
+        )[0]
+
+    def page(
+        self, child_ids: list[str] | None = None, *, offset: int = 0, limit: int | None = None,
+        include_attachments: bool = True,
+    ) -> tuple[list[NewsItem], int]:
+        """Like items(), plus the number of unique news items before pagination."""
         return self.hub.run(lambda: self._items(child_ids, offset, limit, include_attachments))
 
     def attachment(self, child_id: str, news_id: str, attachment_id: str) -> Attachment:
@@ -41,7 +50,7 @@ class News:
             raise UnexpectedInfoMentorResponse("News response contained invalid items.")
         return [NewsItem.from_hub(child_id, item) for item in source_items]
 
-    def _items(self, child_ids, offset, limit, include_attachments) -> list[NewsItem]:
+    def _items(self, child_ids, offset, limit, include_attachments) -> tuple[list[NewsItem], int]:
         items: dict[str, NewsItem] = {}
         with self.hub.pupils.visiting(child_ids) as children:
             for child in children:
@@ -51,15 +60,17 @@ class News:
                         items[item.id] = item
                     elif child.id not in items[item.id].child_ids:
                         items[item.id].child_ids.append(child.id)
-            page = sorted(items.values(), key=lambda item: item.published_at or "", reverse=True)
-            page = page[offset : offset + limit if limit is not None else None]
+            ordered = sorted(
+                items.values(), key=lambda item: item.published_at or "", reverse=True,
+            )
+            page = ordered[offset : offset + limit if limit is not None else None]
             if include_attachments:
                 reader = AttachmentReader(self.hub.transport)
                 for item in page:
                     if item.attachments:
                         self.hub.pupils.select(item.child_ids[0])
                         reader.enrich([item])
-            return page
+            return page, len(ordered)
 
     def _attachment(self, child_id, news_id, attachment_id) -> Attachment:
         with self.hub.pupils.visiting([child_id]) as (child,):
